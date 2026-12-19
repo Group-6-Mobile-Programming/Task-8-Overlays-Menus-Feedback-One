@@ -5,6 +5,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -14,10 +15,23 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 
 // Modal bottom sheet with the beneficiary profile. Opens at half-screen height.
-// UI skeleton: data binding and the real Confirm Delivery action are added by the logic team.
 public class BeneficiarySheetFragment extends BottomSheetDialogFragment {
 
     public static final String TAG = "BeneficiarySheet";
+    public static final String REQUEST_KEY = "beneficiary_action_result";
+    public static final String RESULT_ACTION = "action";
+    public static final String RESULT_BENEFICIARY_ID = "beneficiary_id";
+    public static final String ACTION_CONFIRMED = "confirmed";
+
+    private static final String ARG_BENEFICIARY_ID = "arg_beneficiary_id";
+
+    public static BeneficiarySheetFragment newInstance(@Nullable String beneficiaryId) {
+        BeneficiarySheetFragment fragment = new BeneficiarySheetFragment();
+        Bundle args = new Bundle();
+        args.putString(ARG_BENEFICIARY_ID, beneficiaryId);
+        fragment.setArguments(args);
+        return fragment;
+    }
 
     @Override
     public int getTheme() {
@@ -37,7 +51,6 @@ public class BeneficiarySheetFragment extends BottomSheetDialogFragment {
         if (getDialog() instanceof BottomSheetDialog) {
             BottomSheetBehavior<FrameLayout> behavior = ((BottomSheetDialog) getDialog()).getBehavior();
 
-            // Journey ends when the sheet has finished expanding to half-screen.
             behavior.addBottomSheetCallback(new BottomSheetBehavior.BottomSheetCallback() {
                 @Override
                 public void onStateChanged(@NonNull View bottomSheet, int newState) {
@@ -50,7 +63,6 @@ public class BeneficiarySheetFragment extends BottomSheetDialogFragment {
                 public void onSlide(@NonNull View bottomSheet, float slideOffset) { }
             });
 
-            // Half-screen height (ratio is set in styles.xml: behavior_halfExpandedRatio)
             behavior.setState(BottomSheetBehavior.STATE_HALF_EXPANDED);
         }
     }
@@ -59,19 +71,32 @@ public class BeneficiarySheetFragment extends BottomSheetDialogFragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        // Render time = sheet requested -> first draw with the profile content
         PerfTracker.stopOnFirstDraw(view, PerfTracker.TRACE_SHEET_RENDER);
 
-        // TEMPORARY wiring for testing the UI only
+        String beneficiaryId = getArguments() != null
+                ? getArguments().getString(ARG_BENEFICIARY_ID)
+                : null;
+
         view.findViewById(R.id.btnConfirmDelivery).setOnClickListener(v -> {
             PerfTracker.start(PerfTracker.TRACE_CONFIRM_DELIVERY);
-            dismiss();
+
+            Bundle result = new Bundle();
+            result.putString(RESULT_ACTION, ACTION_CONFIRMED);
+            result.putString(RESULT_BENEFICIARY_ID, beneficiaryId);
+            getParentFragmentManager().setFragmentResult(REQUEST_KEY, result);
+
+            if (getContext() != null) {
+                Toast.makeText(getContext(), "Delivery confirmed", Toast.LENGTH_SHORT).show();
+            }
+
             // TODO (logic team): move this stop() into the real action's success callback,
-            // and use "error" in the failure callback. For now it stops instantly (~0 ms).
+            // and use "error" in the failure callback.
             PerfTracker.stop(PerfTracker.TRACE_CONFIRM_DELIVERY, "outcome", "success");
+            dismiss();
         });
+
         view.findViewById(R.id.btnReportIssue).setOnClickListener(v -> {
-            PerfTracker.start(PerfTracker.TRACE_REPORT_TRANSITION); // stopped in ReportIssueSheetFragment
+            PerfTracker.start(PerfTracker.TRACE_REPORT_TRANSITION);
             dismiss();
             new ReportIssueSheetFragment().show(requireActivity().getSupportFragmentManager(),
                     ReportIssueSheetFragment.TAG);
