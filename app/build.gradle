@@ -36,6 +36,9 @@ dependencies {
     implementation 'androidx.fragment:fragment:1.8.2'
     implementation 'androidx.core:core:1.13.1'
 
+    // ML Kit Barcode Scanning for gallery QR code images
+    implementation 'com.google.mlkit:barcode-scanning:17.3.0'
+
     // Firebase Performance Monitoring (BoM keeps versions aligned)
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
     implementation 'com.google.firebase:firebase-perf'
