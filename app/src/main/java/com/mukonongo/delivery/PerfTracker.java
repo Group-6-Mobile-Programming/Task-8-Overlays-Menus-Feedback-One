@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.firebase.perf.FirebasePerformance;
 import com.google.firebase.perf.metrics.Trace;
 
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -25,12 +26,12 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class PerfTracker {
 
     // ---- Journey traces (end-to-end) ----
-    public static final String TRACE_SCAN_JOURNEY = "scan_to_profile_journey";   // QR detected -> sheet half-expanded
-    public static final String TRACE_CONFIRM_DELIVERY = "confirm_delivery";      // tap -> action complete
+    public static final String TRACE_SCAN_JOURNEY = "scan_to_profile_journey";      // QR detected -> sheet half-expanded
+    public static final String TRACE_CONFIRM_DELIVERY = "confirm_delivery";         // tap -> action complete
     public static final String TRACE_REPORT_TRANSITION = "report_issue_transition"; // sheet 1 tap -> sheet 2 drawn
-    public static final String TRACE_MANIFEST_LOAD = "manifest_load";            // screen open -> list drawn with data
-    public static final String TRACE_SIDE_SHEET_OPEN = "side_sheet_open";        // setState(EXPANDED) -> expanded
-    public static final String TRACE_MANIFEST_SCROLL = "manifest_scroll";        // one scroll gesture (jank metrics)
+    public static final String TRACE_MANIFEST_LOAD = "manifest_load";               // screen open -> list drawn with data
+    public static final String TRACE_SIDE_SHEET_OPEN = "side_sheet_open";           // setState(EXPANDED) -> expanded
+    public static final String TRACE_MANIFEST_SCROLL = "manifest_scroll";           // one scroll gesture (jank metrics)
 
     // ---- QR scan step traces ----
     public static final String TRACE_CAMERA_INIT = "qr_camera_init";
@@ -45,21 +46,29 @@ public final class PerfTracker {
 
     /** Call once from each Activity's onCreate (safe to call repeatedly). */
     public static void init(Context context) {
-        if (appContext == null) {
+        if (appContext == null && context != null) {
             appContext = context.getApplicationContext();
         }
     }
 
     public static void start(String name) {
+        Trace previous = ACTIVE.remove(name);
+        if (previous != null) {
+            previous.putAttribute("status", "superseded");
+            previous.stop();
+        }
+
         Trace trace = FirebasePerformance.getInstance().newTrace(name);
         trace.putAttribute("network_type", networkType());
         trace.start();
-        ACTIVE.put(name, trace); // a previous unfinished trace with this name is dropped (not reported)
+        ACTIVE.put(name, trace);
     }
 
     public static void stop(String name) {
         Trace trace = ACTIVE.remove(name);
-        if (trace != null) trace.stop();
+        if (trace != null) {
+            trace.stop();
+        }
     }
 
     public static void stop(String name, String attrKey, String attrValue) {
@@ -72,12 +81,38 @@ public final class PerfTracker {
 
     public static void putAttribute(String name, String key, String value) {
         Trace trace = ACTIVE.get(name);
-        if (trace != null) trace.putAttribute(key, value);
+        if (trace != null) {
+            trace.putAttribute(key, value);
+        }
     }
 
-    /** Drop a trace without reporting it (user backed out, error path, etc). */
+    /**
+     * Ends an active trace with a discarded/cancelled attribute so Firebase SDK
+     * releases resources cleanly without polluting success metrics.
+     */
     public static void discard(String name) {
-        ACTIVE.remove(name);
+        Trace trace = ACTIVE.remove(name);
+        if (trace != null) {
+            trace.putAttribute("result", "discarded");
+            trace.stop();
+        }
+    }
+
+    public static void discardAll(String... names) {
+        if (names == null) return;
+        for (String name : names) {
+            discard(name);
+        }
+    }
+
+    public static void flushActiveOnDestroy() {
+        for (Map.Entry<String, Trace> entry : ACTIVE.entrySet()) {
+            Trace trace = ACTIVE.remove(entry.getKey());
+            if (trace != null) {
+                trace.putAttribute("result", "destroyed");
+                trace.stop();
+            }
+        }
     }
 
     /** Stops the trace right before the view's next draw pass = "first frame with content". */
@@ -96,8 +131,6 @@ public final class PerfTracker {
     /**
      * Jank tracker for a scrolling list. For every scroll gesture it reports one trace with:
      * total_frames, slow_frames, frozen_frames.
-     * Frozen = frame took > 700 ms (same definition Firebase uses).
-     * Slow = frame took > 1.25x the display's frame budget (adapts to 60/90/120 Hz screens).
      */
     public static void trackScrollJank(@NonNull RecyclerView list, @NonNull String traceName) {
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -140,11 +173,13 @@ public final class PerfTracker {
                 } else if (newState == RecyclerView.SCROLL_STATE_IDLE && running) {
                     running = false;
                     Choreographer.getInstance().removeFrameCallback(frameCallback);
-                    trace.putMetric("total_frames", total);
-                    trace.putMetric("slow_frames", slow);
-                    trace.putMetric("frozen_frames", frozen);
-                    trace.stop();
-                    trace = null;
+                    if (trace != null) {
+                        trace.putMetric("total_frames", total);
+                        trace.putMetric("slow_frames", slow);
+                        trace.putMetric("frozen_frames", frozen);
+                        trace.stop();
+                        trace = null;
+                    }
                 }
             }
         });
@@ -155,6 +190,7 @@ public final class PerfTracker {
         try {
             ConnectivityManager cm =
                     (ConnectivityManager) appContext.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return "unknown";
             Network network = cm.getActiveNetwork();
             if (network == null) return "offline";
             NetworkCapabilities caps = cm.getNetworkCapabilities(network);
@@ -164,7 +200,7 @@ public final class PerfTracker {
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return "ethernet";
             return "other";
         } catch (SecurityException e) {
-            return "unknown"; // ACCESS_NETWORK_STATE missing
+            return "unknown";
         }
     }
 }
