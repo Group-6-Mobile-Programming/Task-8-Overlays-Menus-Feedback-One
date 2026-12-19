@@ -7,6 +7,7 @@
     <!-- Scan -->
     <string name="scan_title">Scan QR code</string>
     <string name="scan_hint">Align the QR code inside the frame</string>
+    <string name="pick_from_gallery">Choose QR from Gallery</string>
     <string name="navigate_back">Back</string>
     <string name="scan_frame_description">QR code scanning frame</string>
 
