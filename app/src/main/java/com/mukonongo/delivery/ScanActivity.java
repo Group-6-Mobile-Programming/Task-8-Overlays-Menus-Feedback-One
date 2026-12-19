@@ -20,6 +20,7 @@ public class ScanActivity extends AppCompatActivity {
 
     private BarcodeScanner barcodeScanner;
     private ActivityResultLauncher<String> pickImageLauncher;
+    private String lastDecodedBeneficiaryId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -28,6 +29,21 @@ public class ScanActivity extends AppCompatActivity {
 
         PerfTracker.init(this);
         barcodeScanner = BarcodeScanning.getClient();
+
+        getSupportFragmentManager().setFragmentResultListener(
+                BeneficiarySheetFragment.REQUEST_KEY,
+                this,
+                (requestKey, bundle) -> {
+                    String action = bundle.getString(BeneficiarySheetFragment.RESULT_ACTION);
+                    String id = bundle.getString(BeneficiarySheetFragment.RESULT_BENEFICIARY_ID);
+                    if (BeneficiarySheetFragment.ACTION_CONFIRMED.equals(action)) {
+                        String msg = (id != null && !id.isEmpty())
+                                ? "Delivery confirmed for " + id
+                                : "Delivery confirmed";
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                    }
+                }
+        );
 
         pickImageLauncher = registerForActivityResult(
                 new ActivityResultContracts.GetContent(),
@@ -40,13 +56,13 @@ public class ScanActivity extends AppCompatActivity {
 
         // Tap scan frame to simulate a full scan (kept for UI/perf testing).
         findViewById(R.id.scanFrame).setOnClickListener(v -> {
-            onCameraPreviewReady();   // fake: remove when real camera exists
-            onQrDetected();           // fake: call when the analyzer first sees a QR code
-            onQrDecoded();            // fake: call when the decoder returns the text
-            onBeneficiaryLoaded();    // fake: call when the beneficiary data is back
+            onCameraPreviewReady();
+            onQrDetected();
+            onQrDecoded();
+            lastDecodedBeneficiaryId = "SAMPLE-BENEFICIARY";
+            onBeneficiaryLoaded();
         });
 
-        // Optional gallery button in activity_scan.xml (if present, wire it up).
         if (findViewById(R.id.btnPickGallery) != null) {
             findViewById(R.id.btnPickGallery).setOnClickListener(v -> launchGalleryPicker());
         }
@@ -84,9 +100,9 @@ public class ScanActivity extends AppCompatActivity {
                             return;
                         }
 
-                        String beneficiaryId = qr.getRawValue();
+                        lastDecodedBeneficiaryId = qr.getRawValue();
                         onQrDecoded();
-                        // TODO: replace with real beneficiary lookup using beneficiaryId
+                        // TODO: replace with real beneficiary lookup using lastDecodedBeneficiaryId
                         onBeneficiaryLoaded();
                     })
                     .addOnFailureListener(e -> {
@@ -99,33 +115,30 @@ public class ScanActivity extends AppCompatActivity {
         }
     }
 
-    // ---- Performance hooks: call these from the real scan logic ----
-
-    /** Camera preview is visible and ready to scan. */
     private void onCameraPreviewReady() {
         PerfTracker.stop(PerfTracker.TRACE_CAMERA_INIT);
     }
 
-    /** A QR code was just detected in a frame. Starts the end-to-end journey + decode timing. */
     private void onQrDetected() {
         PerfTracker.start(PerfTracker.TRACE_SCAN_JOURNEY);
         PerfTracker.start(PerfTracker.TRACE_QR_DECODE);
     }
 
-    /** Decoder finished and returned the beneficiary ID. Starts the network fetch timing. */
     private void onQrDecoded() {
         PerfTracker.stop(PerfTracker.TRACE_QR_DECODE);
         PerfTracker.start(PerfTracker.TRACE_BENEFICIARY_FETCH);
     }
 
-    /** Beneficiary data arrived; show the profile sheet. */
     private void onBeneficiaryLoaded() {
         PerfTracker.stop(PerfTracker.TRACE_BENEFICIARY_FETCH, "result", "success");
-        PerfTracker.start(PerfTracker.TRACE_SHEET_RENDER); // stopped in BeneficiarySheetFragment on first draw
-        new BeneficiarySheetFragment().show(getSupportFragmentManager(), BeneficiarySheetFragment.TAG);
+        PerfTracker.start(PerfTracker.TRACE_SHEET_RENDER);
+
+        if (getSupportFragmentManager().findFragmentByTag(BeneficiarySheetFragment.TAG) == null) {
+            BeneficiarySheetFragment.newInstance(lastDecodedBeneficiaryId)
+                    .show(getSupportFragmentManager(), BeneficiarySheetFragment.TAG);
+        }
     }
 
-    /** Fetch failed (timeout, no network, 404...). Records the failure and drops the journey. */
     private void onBeneficiaryFetchFailed() {
         PerfTracker.stop(PerfTracker.TRACE_BENEFICIARY_FETCH, "result", "error");
         PerfTracker.discard(PerfTracker.TRACE_SCAN_JOURNEY);
@@ -141,7 +154,6 @@ public class ScanActivity extends AppCompatActivity {
         if (barcodeScanner != null) {
             barcodeScanner.close();
         }
-        // Never leave half-finished traces around if the user leaves mid-scan
         PerfTracker.discard(PerfTracker.TRACE_CAMERA_INIT);
         PerfTracker.discard(PerfTracker.TRACE_QR_DECODE);
         PerfTracker.discard(PerfTracker.TRACE_BENEFICIARY_FETCH);
