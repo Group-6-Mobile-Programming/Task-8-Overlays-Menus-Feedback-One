@@ -75,5 +75,13 @@
             android:text="@string/scan_hint"
             android:textColor="@color/mk_hint"
             android:textSize="16sp"/>
+
+        <Button
+            android:id="@+id/btnPickGallery"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="24dp"
+            android:text="@string/pick_from_gallery"/>
     </LinearLayout>
 </FrameLayout>
